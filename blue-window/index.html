@@ -26,6 +26,8 @@ summary::-webkit-details-marker{display:none}
 details .pop{position:absolute;right:0;top:calc(100% + 6px);background:#131314;border:1px solid var(--line);padding:.8rem;width:min(320px,86vw);display:grid;gap:.7rem}
 details .pop label{align-items:flex-start;text-transform:none;letter-spacing:0;font-size:.85rem;color:var(--paper);line-height:1.35}
 details .pop small{display:block;color:var(--dim)}
+.vp{display:grid;gap:.45rem;font-size:.85rem;line-height:1.35}.vp select{background:var(--ink);border:1px solid var(--line);padding:.4em;width:100%}
+.vp .row{display:flex;gap:.5rem;align-items:center;text-transform:none;letter-spacing:0}.vp .row input{flex:1;accent-color:var(--paper)}
 main{display:block}
 section{padding:12vh 4vw;display:grid;justify-items:center;gap:1rem}
 .cover{min-height:100vh;align-content:center;padding-top:8vh}
@@ -114,6 +116,11 @@ section{padding:12vh 4vw;display:grid;justify-items:center;gap:1rem}
       <label><input type="checkbox" id="oMirror" checked><span>Mirror opens reversed<small>Chapter 3 is shown left to right reversed, with sound channels swapped.</small></span></label>
       <label><input type="checkbox" id="oShuffle" checked><span>Reorder the passes on return<small>After the ending, Mirror, Underdrawing and Branch come back in a different order.</small></span></label>
       <label><input type="checkbox" id="oVoice" checked><span>The narrator<small>Opening the text also has it read aloud. In the wordless pass, Listen is all that is left.</small></span></label>
+      <input type="checkbox" id="oDevice" checked hidden>
+      <div class="vp"><span>Narrator's voice<small>Every voice on this device. Japanese and Asian English voices first.</small></span>
+        <select id="vPick" aria-label="Narrator's voice"></select>
+        <label class="row">Depth <input id="vDepth" type="range" min="0.2" max="1.2" step="0.05" value="0.55" aria-label="Depth of the voice"></label>
+        <button id="vHear">Hear it</button></div>
       <label><input type="checkbox" id="oWordless" checked><span>Return without words<small>After the ending, the book comes back with the words removed. The archive is all that still speaks.</small></span></label>
       <label><input type="checkbox" id="oTwo"><span>Two-minute window<small>In those three chapters, after two minutes the blue returns you to the top of the page.</small></span></label>
     </div>
@@ -306,13 +313,25 @@ function stopFilmSound(){ if (filmSrc){ try { filmSrc.stop() } catch(e){} filmSr
 let narr = {i: -1, active: false, ps: [], btn: null, audio: null, timer: 0}, voice = null;
 const MALE = /daniel|arthur|gordon|fred|ralph|albert|bruce|guy|ryan|christopher|eric|uk english male|david|mark|george|thomas|aaron|oliver|james|reed|rocko|grandpa|male/i,
       FEMALE = /samantha|karen|moira|tessa|victoria|zira|susan|hazel|libby|sonia|jenny|aria|female|fiona|serena|kate|martha|catherine|allison|ava|zoe|grandma|shelley|sandy|flo/i;
+const ASIA = v => /^ja/i.test(v.lang) ? (/otoya|ichiro|keita|daichi|naoki|male/i.test(v.name) ? 40 : 34) : /en-(SG|IN|HK|PH|MY)/i.test(v.lang) || /rishi/i.test(v.name) ? 28 : /en-(NG|GH|KE|TZ|ZA)/i.test(v.lang) ? 20 : /^en/i.test(v.lang) ? 10 : -100;
+let chosen = ''; try { chosen = localStorage.getItem('bw-voice') || '' } catch(e){}
+let depth = .55; try { depth = Number(localStorage.getItem('bw-depth')) || .55 } catch(e){}
+function fillPicker(){
+  const sel = $('vPick'); if (!sel || !window.speechSynthesis) return; const vs = speechSynthesis.getVoices().filter(v => ASIA(v) > 0);
+  if (!vs.length) return; vs.sort((a, b) => ASIA(b) - ASIA(a) || (MALE.test(b.name) - MALE.test(a.name)) || a.name.localeCompare(b.name));
+  sel.textContent = ''; const auto = el('option', '', 'Automatic'); auto.value = ''; sel.append(auto);
+  vs.forEach(v => { const o = el('option', '', v.name.replace(/^Microsoft |\s*Online \(Natural\)/g, '') + ' · ' + v.lang); o.value = v.name; sel.append(o) });
+  sel.value = chosen; if (sel.value !== chosen) sel.value = '';
+}
 function pickVoice(){
+  if (chosen && window.speechSynthesis){ const c = speechSynthesis.getVoices().find(v => v.name === chosen); if (c) return c }
   const vs = (window.speechSynthesis && speechSynthesis.getVoices()) || []; if (!vs.length) return null;
-  const score = v => (/^en/i.test(v.lang) ? 10 : -50) + (MALE.test(v.name) ? 8 : 0) - (FEMALE.test(v.name) ? 30 : 0) + (/en-(NG|GH|KE|TZ|ZA)/i.test(v.lang) ? 14 : 0) + (/abeo|chilemba|elimu|luke|nigeria|kenya|ghana|tanzania|south africa/i.test(v.name) ? 6 : 0) + (/grandpa|gordon|reed|ralph/i.test(v.name) ? 3 : 0) - (/en-GB/i.test(v.lang) ? 2 : 0) + (v.localService ? 1 : 0);
+  const score = v => ASIA(v) + (MALE.test(v.name) ? 8 : 0) - (FEMALE.test(v.name) ? 30 : 0) + (v.localService ? 1 : 0);
   return vs.slice().sort((a, b) => score(b) - score(a))[0];
 }
-if (window.speechSynthesis){ voice = pickVoice(); speechSynthesis.onvoiceschanged = () => { voice = pickVoice() } }
+if (window.speechSynthesis){ voice = pickVoice(); fillPicker(); speechSynthesis.onvoiceschanged = () => { voice = pickVoice(); fillPicker() } }
 function duck(on){ duckMul = on ? .3 : 1; if (amb && ctx) amb.gain.setTargetAtTime(.3 * duckMul, ctx.currentTime, .4) }
+const canNarrate = p => (extra.voice || []).some(v => v.page === p.title) || !!(extra.narration && extra.narration[p.title]) || $('oDevice').checked;
 function narrStop(){
   clearTimeout(narr.timer); if (window.speechSynthesis) speechSynthesis.cancel();
   if (narr.audio){ narr.audio.pause(); narr.audio = null }
@@ -325,6 +344,15 @@ function narrate(i, ms, btn){
   narr = {i, active: true, ps: ms ? [...ms.querySelectorAll('p')] : [], ms, btn, audio: null, timer: 0};
   if (ms) ms.classList.add('reading'); btn.textContent = 'Stop'; btn.setAttribute('aria-pressed', 'true'); duck(true);
   const mark = k => narr.ps.forEach((q, j) => q.classList.toggle('now', j === k));
+  const frags = (extra.voice || []).filter(v => v.page === p.title);
+  if (frags.length){   /* the narrator's own recordings: only the passages he has spoken */
+    let n = 0; const me = narr;
+    const play = () => { if (narr !== me) return; if (n >= frags.length){ narrStop(); return }
+      const f = frags[n++], a = new Audio(f.src); narr.audio = a; a.volume = Math.min(1, Number($('vol').value) / 100 * 1.8); mark(f.paras[0]);
+      const span = f.paras.length; a.ontimeupdate = () => { if (a.duration && span > 1) mark(f.paras[Math.min(span - 1, Math.floor(a.currentTime / a.duration * span))]) };
+      a.onended = () => { if (narr === me) narr.timer = setTimeout(play, 1100) }; a.play().catch(narrStop) };
+    play(); return;
+  }
   const rec = extra.narration && extra.narration[p.title];
   if (rec){   /* a recorded reading: paragraphs are marked by their share of the words */
     const a = new Audio(rec); narr.audio = a; a.volume = Number($('vol').value) / 100;
@@ -337,7 +365,7 @@ function narrate(i, ms, btn){
   let n = 0; const me = narr;
   const next = () => { if (narr !== me) return; if (n >= q.length){ narrStop(); return }
     const it = q[n++], u = new SpeechSynthesisUtterance(it.text); voice = voice || pickVoice(); if (voice) try { u.voice = voice } catch(e){}
-    u.lang = (voice && voice.lang) || 'en-NG'; u.pitch = .45; u.rate = .8; u.volume = Math.max(.2, Number($('vol').value) / 100 * 1.6);
+    u.lang = (voice && voice.lang) || 'en-NG'; u.pitch = depth; u.rate = .8; u.volume = Math.max(.2, Number($('vol').value) / 100 * 1.6);
     u.onend = u.onerror = () => { if (narr !== me) return; const gap = n < q.length && q[n].first ? 900 : 180; narr.timer = setTimeout(next, gap) };
     mark(it.k); speechSynthesis.speak(u) };
   speechSynthesis.cancel(); next();
@@ -381,10 +409,10 @@ function pageSection(i){
   if (p.manuscript && !wordless){
     ms = el('div', 'ms'); ms.hidden = true; p.manuscript.split(/\n\s*\n/).forEach(t => ms.append(el('p', '', t)));
     const b = el('button', '', 'Text'), v = el('button', '', 'Listen'); b.setAttribute('aria-pressed', 'false'); v._label = 'Listen'; v.hidden = true; v.setAttribute('aria-pressed', 'false');
-    b.onclick = () => { ms.hidden = !ms.hidden; b.setAttribute('aria-pressed', String(!ms.hidden)); v.hidden = ms.hidden;
-      if (!ms.hidden && $('oVoice').checked) narrate(i, ms, v); else if (ms.hidden && narr.i === i) narrStop() };
+    b.onclick = () => { ms.hidden = !ms.hidden; b.setAttribute('aria-pressed', String(!ms.hidden)); v.hidden = ms.hidden || !canNarrate(p);
+      if (!ms.hidden && $('oVoice').checked && canNarrate(p)) narrate(i, ms, v); else if (ms.hidden && narr.i === i) narrStop() };
     v.onclick = () => { if (narr.i === i) narrStop(); else narrate(i, ms, v) }; tools.append(b, v);
-  } else if (p.manuscript && wordless && $('oVoice').checked){
+  } else if (p.manuscript && wordless && $('oVoice').checked && canNarrate(p)){
     const v = el('button', '', 'Listen'); v._label = 'Listen'; v.setAttribute('aria-pressed', 'false');
     v.onclick = () => { if (narr.i === i) narrStop(); else narrate(i, null, v) }; tools.append(v);
   }
@@ -582,6 +610,13 @@ const wake = () => { if (ctx && soundOn && ctx.state !== 'running') ctx.resume()
 $('oMirror').onchange = e => document.querySelectorAll('.page').forEach(s => { if (pages[s.dataset.i].chapter === 3) s.querySelector('.plate').classList.toggle('mirrored', e.target.checked) });
 document.addEventListener('click', e => { const d = $('opts'); if (d.open && !d.contains(e.target)) d.open = false });
 
+$('vDepth').value = depth;
+$('vPick').onchange = e => { chosen = e.target.value; try { localStorage.setItem('bw-voice', chosen) } catch(x){} voice = pickVoice(); hear() };
+$('vDepth').onchange = e => { depth = Number(e.target.value); try { localStorage.setItem('bw-depth', depth) } catch(x){} hear() };
+function hear(){ if (!window.speechSynthesis) return; narrStop(); speechSynthesis.cancel(); voice = pickVoice();
+  const u = new SpeechSynthesisUtterance('Silence as the ship heaves itself in gentle swale. Someone is left to carry the flame.');
+  if (voice) try { u.voice = voice; u.lang = voice.lang } catch(e){} u.pitch = depth; u.rate = .8; speechSynthesis.speak(u) }
+$('vHear').onclick = e => { e.stopPropagation(); hear() };
 $('flow').append(coverSection()); build(); requestAnimationFrame(follow);
 </script>
 </body>
