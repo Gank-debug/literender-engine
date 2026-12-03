@@ -117,9 +117,9 @@ section{padding:12vh 4vw;display:grid;justify-items:center;gap:1rem}
       <label><input type="checkbox" id="oShuffle" checked><span>Reorder the passes on return<small>After the ending, Mirror, Underdrawing and Branch come back in a different order.</small></span></label>
       <label><input type="checkbox" id="oVoice" checked><span>The narrator<small>Opening the text also has it read aloud. In the wordless pass, Listen is all that is left.</small></span></label>
       <input type="checkbox" id="oDevice" checked hidden>
-      <div class="vp"><span>Narrator's voice<small>Every voice on this device. Japanese and Asian English voices first.</small></span>
+      <div class="vp"><span>Narrator's voice<small>Wayne (Singapore English) when this device has him, lowered and slowed. Every other voice is here to try.</small></span>
         <select id="vPick" aria-label="Narrator's voice"></select>
-        <label class="row">Depth <input id="vDepth" type="range" min="0.2" max="1.2" step="0.05" value="0.55" aria-label="Depth of the voice"></label>
+        <label class="row">Depth <input id="vDepth" type="range" min="0.2" max="1.2" step="0.05" value="0.4" aria-label="Depth of the voice"></label>
         <button id="vHear">Hear it</button></div>
       <label><input type="checkbox" id="oWordless" checked><span>Return without words<small>After the ending, the book comes back with the words removed. The archive is all that still speaks.</small></span></label>
       <label><input type="checkbox" id="oTwo"><span>Two-minute window<small>In those three chapters, after two minutes the blue returns you to the top of the page.</small></span></label>
@@ -313,9 +313,9 @@ function stopFilmSound(){ if (filmSrc){ try { filmSrc.stop() } catch(e){} filmSr
 let narr = {i: -1, active: false, ps: [], btn: null, audio: null, timer: 0}, voice = null;
 const MALE = /daniel|arthur|gordon|fred|ralph|albert|bruce|guy|ryan|christopher|eric|uk english male|david|mark|george|thomas|aaron|oliver|james|reed|rocko|grandpa|male/i,
       FEMALE = /samantha|karen|moira|tessa|victoria|zira|susan|hazel|libby|sonia|jenny|aria|female|fiona|serena|kate|martha|catherine|allison|ava|zoe|grandma|shelley|sandy|flo/i;
-const ASIA = v => /^ja/i.test(v.lang) ? (/otoya|ichiro|keita|daichi|naoki|male/i.test(v.name) ? 40 : 34) : /en-(SG|IN|HK|PH|MY)/i.test(v.lang) || /rishi/i.test(v.name) ? 28 : /en-(NG|GH|KE|TZ|ZA)/i.test(v.lang) ? 20 : /^en/i.test(v.lang) ? 10 : -100;
-let chosen = ''; try { chosen = localStorage.getItem('bw-voice') || '' } catch(e){}
-let depth = .55; try { depth = Number(localStorage.getItem('bw-depth')) || .55 } catch(e){}
+const ASIA = v => /wayne/i.test(v.name) ? 60 : /en-SG/i.test(v.lang) ? 44 : /en-(IN|HK|PH|MY)/i.test(v.lang) || /rishi/i.test(v.name) ? 34 : /en-(NG|GH|KE|TZ|ZA)/i.test(v.lang) ? 24 : /^en/i.test(v.lang) ? 12 : /^ja/i.test(v.lang) ? 2 : -100;   /* Wayne (Singapore English) is the narrator; Japanese voices stay at the end, they cannot hold English */
+let chosen = ''; try { chosen = localStorage.getItem('bw-voice2') || '' } catch(e){}
+let depth = .4; try { depth = Number(localStorage.getItem('bw-depth2')) || .4 } catch(e){}
 function fillPicker(){
   const sel = $('vPick'); if (!sel || !window.speechSynthesis) return; const vs = speechSynthesis.getVoices().filter(v => ASIA(v) > 0);
   if (!vs.length) return; vs.sort((a, b) => ASIA(b) - ASIA(a) || (MALE.test(b.name) - MALE.test(a.name)) || a.name.localeCompare(b.name));
@@ -365,7 +365,7 @@ function narrate(i, ms, btn){
   let n = 0; const me = narr;
   const next = () => { if (narr !== me) return; if (n >= q.length){ narrStop(); return }
     const it = q[n++], u = new SpeechSynthesisUtterance(it.text); voice = voice || pickVoice(); if (voice) try { u.voice = voice } catch(e){}
-    u.lang = (voice && voice.lang) || 'en-NG'; u.pitch = depth; u.rate = .8; u.volume = Math.max(.2, Number($('vol').value) / 100 * 1.6);
+    u.lang = (voice && voice.lang) || 'en-NG'; u.pitch = depth; u.rate = .76; u.volume = Math.max(.2, Number($('vol').value) / 100 * 1.6);
     u.onend = u.onerror = () => { if (narr !== me) return; const gap = n < q.length && q[n].first ? 900 : 180; narr.timer = setTimeout(next, gap) };
     mark(it.k); speechSynthesis.speak(u) };
   speechSynthesis.cancel(); next();
@@ -611,11 +611,11 @@ $('oMirror').onchange = e => document.querySelectorAll('.page').forEach(s => { i
 document.addEventListener('click', e => { const d = $('opts'); if (d.open && !d.contains(e.target)) d.open = false });
 
 $('vDepth').value = depth;
-$('vPick').onchange = e => { chosen = e.target.value; try { localStorage.setItem('bw-voice', chosen) } catch(x){} voice = pickVoice(); hear() };
-$('vDepth').onchange = e => { depth = Number(e.target.value); try { localStorage.setItem('bw-depth', depth) } catch(x){} hear() };
+$('vPick').onchange = e => { chosen = e.target.value; try { localStorage.setItem('bw-voice2', chosen) } catch(x){} voice = pickVoice(); hear() };
+$('vDepth').onchange = e => { depth = Number(e.target.value); try { localStorage.setItem('bw-depth2', depth) } catch(x){} hear() };
 function hear(){ if (!window.speechSynthesis) return; narrStop(); speechSynthesis.cancel(); voice = pickVoice();
   const u = new SpeechSynthesisUtterance('Silence as the ship heaves itself in gentle swale. Someone is left to carry the flame.');
-  if (voice) try { u.voice = voice; u.lang = voice.lang } catch(e){} u.pitch = depth; u.rate = .8; speechSynthesis.speak(u) }
+  if (voice) try { u.voice = voice; u.lang = voice.lang } catch(e){} u.pitch = depth; u.rate = .76; speechSynthesis.speak(u) }
 $('vHear').onclick = e => { e.stopPropagation(); hear() };
 $('flow').append(coverSection()); build(); requestAnimationFrame(follow);
 </script>
