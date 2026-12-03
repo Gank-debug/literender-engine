@@ -308,7 +308,7 @@ const MALE = /daniel|arthur|gordon|fred|ralph|albert|bruce|guy|ryan|christopher|
       FEMALE = /samantha|karen|moira|tessa|victoria|zira|susan|hazel|libby|sonia|jenny|aria|female|fiona|serena|kate|martha|catherine|allison|ava|zoe|grandma|shelley|sandy|flo/i;
 function pickVoice(){
   const vs = (window.speechSynthesis && speechSynthesis.getVoices()) || []; if (!vs.length) return null;
-  const score = v => (/^en/i.test(v.lang) ? 10 : -50) + (MALE.test(v.name) ? 8 : 0) - (FEMALE.test(v.name) ? 30 : 0) + (/en-GB/i.test(v.lang) ? 3 : 0) + (/grandpa|arthur|daniel|gordon/i.test(v.name) ? 4 : 0) + (v.localService ? 1 : 0);
+  const score = v => (/^en/i.test(v.lang) ? 10 : -50) + (MALE.test(v.name) ? 8 : 0) - (FEMALE.test(v.name) ? 30 : 0) + (/en-(NG|GH|KE|TZ|ZA)/i.test(v.lang) ? 14 : 0) + (/abeo|chilemba|elimu|luke|nigeria|kenya|ghana|tanzania|south africa/i.test(v.name) ? 6 : 0) + (/grandpa|gordon|reed|ralph/i.test(v.name) ? 3 : 0) - (/en-GB/i.test(v.lang) ? 2 : 0) + (v.localService ? 1 : 0);
   return vs.slice().sort((a, b) => score(b) - score(a))[0];
 }
 if (window.speechSynthesis){ voice = pickVoice(); speechSynthesis.onvoiceschanged = () => { voice = pickVoice() } }
@@ -337,7 +337,7 @@ function narrate(i, ms, btn){
   let n = 0; const me = narr;
   const next = () => { if (narr !== me) return; if (n >= q.length){ narrStop(); return }
     const it = q[n++], u = new SpeechSynthesisUtterance(it.text); voice = voice || pickVoice(); if (voice) try { u.voice = voice } catch(e){}
-    u.lang = (voice && voice.lang) || 'en-GB'; u.pitch = .45; u.rate = .8; u.volume = Math.max(.2, Number($('vol').value) / 100 * 1.6);
+    u.lang = (voice && voice.lang) || 'en-NG'; u.pitch = .45; u.rate = .8; u.volume = Math.max(.2, Number($('vol').value) / 100 * 1.6);
     u.onend = u.onerror = () => { if (narr !== me) return; const gap = n < q.length && q[n].first ? 900 : 180; narr.timer = setTimeout(next, gap) };
     mark(it.k); speechSynthesis.speak(u) };
   speechSynthesis.cancel(); next();
