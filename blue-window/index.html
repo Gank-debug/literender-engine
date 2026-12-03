@@ -42,7 +42,8 @@ section{padding:12vh 4vw;display:grid;justify-items:center;gap:1rem}
 .tools .hold{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .tools .msg{color:var(--dim);font-size:.8rem;font-style:italic}
 .ms{max-width:62ch;width:100%;line-height:1.7;font-size:1.02rem;color:#d9d2c2;padding:1rem 0}
-.ms p{margin:0 0 1.05em}
+.ms p{margin:0 0 1.05em;transition:color .7s,text-shadow .7s}
+.ms.reading p{color:#77705f}.ms.reading p.now{color:#f4efe3;text-shadow:0 0 22px rgba(63,107,255,.28)}
 .ms.rev{direction:rtl;unicode-bidi:bidi-override;text-align:left}
 .inter h2{font-weight:normal;letter-spacing:.3em;text-transform:uppercase;font-size:.95rem;margin:0}
 .inter p{color:var(--dim);max-width:54ch;text-align:center;margin:0;line-height:1.5;font-size:.92rem}
@@ -112,6 +113,7 @@ section{padding:12vh 4vw;display:grid;justify-items:center;gap:1rem}
       <label><input type="checkbox" id="oKheem" checked><span>Kheem never settles<small>The teal in the panels drifts through colours and does not repeat.</small></span></label>
       <label><input type="checkbox" id="oMirror" checked><span>Mirror opens reversed<small>Chapter 3 is shown left to right reversed, with sound channels swapped.</small></span></label>
       <label><input type="checkbox" id="oShuffle" checked><span>Reorder the passes on return<small>After the ending, Mirror, Underdrawing and Branch come back in a different order.</small></span></label>
+      <label><input type="checkbox" id="oVoice" checked><span>The narrator<small>Opening the text also has it read aloud. In the wordless pass, Listen is all that is left.</small></span></label>
       <label><input type="checkbox" id="oWordless" checked><span>Return without words<small>After the ending, the book comes back with the words removed. The archive is all that still speaks.</small></span></label>
       <label><input type="checkbox" id="oTwo"><span>Two-minute window<small>In those three chapters, after two minutes the blue returns you to the top of the page.</small></span></label>
     </div>
@@ -178,7 +180,7 @@ function bookOrder(){
 
 /* ---------- audio ---------- */
 let ctx = null, master = null, soundOn = false, fxBus = null, amb = null, ambKey = null, loop = null;
-let hum = null, panSign = 1, mirrorNow = false, voiceBuf = null;
+let duckMul = 1, hum = null, panSign = 1, mirrorNow = false, voiceBuf = null;
 function initAudio(){
   if (!ctx){
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback' } catch(e){}   /* iPhone: keep sound when the ring switch is on silent */
@@ -231,7 +233,7 @@ const motifs = [[55,82.41,110],[55,82.41,110,164.81],[49,73.42,98,146.83],[55,82
 function score(key){
   if (!soundOn){ clearInterval(loop); loop = null; fade(amb); amb = null; ambKey = null; return }
   if (ambKey === key && amb) return;
-  clearInterval(loop); fade(amb); ambKey = key; amb = ctx.createGain(); amb.gain.value = .3; amb.connect(master); const b = amb;
+  clearInterval(loop); fade(amb); ambKey = key; amb = ctx.createGain(); amb.gain.value = .3 * duckMul; amb.connect(master); const b = amb;
   const phrase = () => { const fs = motifs[key] || motifs[0];
     fs.forEach((f, j) => tone(b, f, .07, 13, {delay: j * .8, attack: 3, pan: (j % 2 ? 1 : -1) * .45}));
     [0, 3, 7].forEach((d, j) => tone(b, fs[j % fs.length] * 2, .03, 4, {delay: d, attack: 1.5, pan: j % 2 ? .7 : -.7})) };
@@ -240,7 +242,7 @@ function score(key){
 /* the hum: silent while the ship is still, rising down the page */
 function setHum(level, bright, cut){
   if (!hum || !ctx) return; const t = ctx.currentTime;
-  hum.g.gain.setTargetAtTime(soundOn ? level : 0, t, cut ? .03 : .5);
+  hum.g.gain.setTargetAtTime(soundOn ? level * duckMul : 0, t, cut ? .03 : .5);
   hum.f.frequency.setTargetAtTime(110 + 620 * bright, t, .4);
   hum.os.forEach(x => x.o.frequency.setTargetAtTime(x.base * (1 + .5 * bright), t, .6));
 }
@@ -299,6 +301,48 @@ async function filmSound(){
 }
 function stopFilmSound(){ if (filmSrc){ try { filmSrc.stop() } catch(e){} filmSrc = null } }
 
+/* ---------- the narrator ----------
+   Recorded chapters (extra.narration) are used when present; until then the device's deepest voice reads, slowed and lowered. */
+let narr = {i: -1, active: false, ps: [], btn: null, audio: null, timer: 0}, voice = null;
+const MALE = /daniel|arthur|gordon|fred|ralph|albert|bruce|guy|ryan|christopher|eric|uk english male|david|mark|george|thomas|aaron|oliver|james|reed|rocko|grandpa|male/i,
+      FEMALE = /samantha|karen|moira|tessa|victoria|zira|susan|hazel|libby|sonia|jenny|aria|female|fiona|serena|kate|martha|catherine|allison|ava|zoe|grandma|shelley|sandy|flo/i;
+function pickVoice(){
+  const vs = (window.speechSynthesis && speechSynthesis.getVoices()) || []; if (!vs.length) return null;
+  const score = v => (/^en/i.test(v.lang) ? 10 : -50) + (MALE.test(v.name) ? 8 : 0) - (FEMALE.test(v.name) ? 30 : 0) + (/en-GB/i.test(v.lang) ? 3 : 0) + (/grandpa|arthur|daniel|gordon/i.test(v.name) ? 4 : 0) + (v.localService ? 1 : 0);
+  return vs.slice().sort((a, b) => score(b) - score(a))[0];
+}
+if (window.speechSynthesis){ voice = pickVoice(); speechSynthesis.onvoiceschanged = () => { voice = pickVoice() } }
+function duck(on){ duckMul = on ? .3 : 1; if (amb && ctx) amb.gain.setTargetAtTime(.3 * duckMul, ctx.currentTime, .4) }
+function narrStop(){
+  clearTimeout(narr.timer); if (window.speechSynthesis) speechSynthesis.cancel();
+  if (narr.audio){ narr.audio.pause(); narr.audio = null }
+  narr.ps.forEach(p => p.classList.remove('now')); if (narr.ms) narr.ms.classList.remove('reading');
+  if (narr.btn){ narr.btn.textContent = narr.btn._label; narr.btn.setAttribute('aria-pressed', 'false') }
+  narr = {i: -1, active: false, ps: [], btn: null, audio: null, timer: 0}; duck(false);
+}
+function narrate(i, ms, btn){
+  narrStop(); const p = pages[i], paras = p.manuscript.split(/\n\s*\n/).map(s => s.trim()).filter(Boolean);
+  narr = {i, active: true, ps: ms ? [...ms.querySelectorAll('p')] : [], ms, btn, audio: null, timer: 0};
+  if (ms) ms.classList.add('reading'); btn.textContent = 'Stop'; btn.setAttribute('aria-pressed', 'true'); duck(true);
+  const mark = k => narr.ps.forEach((q, j) => q.classList.toggle('now', j === k));
+  const rec = extra.narration && extra.narration[p.title];
+  if (rec){   /* a recorded reading: paragraphs are marked by their share of the words */
+    const a = new Audio(rec); narr.audio = a; a.volume = Number($('vol').value) / 100;
+    const words = paras.map(s => s.split(/\s+/).length), total = words.reduce((x, y) => x + y, 0);
+    a.ontimeupdate = () => { if (!a.duration) return; let f = a.currentTime / a.duration * total, k = 0; while (k < words.length - 1 && f > words[k]){ f -= words[k]; k++ } mark(k) };
+    a.onended = narrStop; a.play().catch(narrStop); return;
+  }
+  if (!window.speechSynthesis){ narrStop(); btn.textContent = 'No voice here'; return }
+  const q = []; paras.forEach((s, k) => (s.match(/[^.!?]+[.!?]*["')\]]*\s*/g) || [s]).forEach((x, j) => q.push({k, text: x.trim(), first: j === 0})));
+  let n = 0; const me = narr;
+  const next = () => { if (narr !== me) return; if (n >= q.length){ narrStop(); return }
+    const it = q[n++], u = new SpeechSynthesisUtterance(it.text); voice = voice || pickVoice(); if (voice) try { u.voice = voice } catch(e){}
+    u.lang = (voice && voice.lang) || 'en-GB'; u.pitch = .45; u.rate = .8; u.volume = Math.max(.2, Number($('vol').value) / 100 * 1.6);
+    u.onend = u.onerror = () => { if (narr !== me) return; const gap = n < q.length && q[n].first ? 900 : 180; narr.timer = setTimeout(next, gap) };
+    mark(it.k); speechSynthesis.speak(u) };
+  speechSynthesis.cancel(); next();
+}
+
 /* ---------- building ---------- */
 function crop(src, ratio, x, y, w){            /* shows the part of an image starting at x,y with width w (all 0..1) */
   const d = el('div', 'crop'), im = el('img'); im.src = src; im.alt = ''; im.draggable = false;
@@ -336,8 +380,13 @@ function pageSection(i){
   let ms = null;
   if (p.manuscript && !wordless){
     ms = el('div', 'ms'); ms.hidden = true; p.manuscript.split(/\n\s*\n/).forEach(t => ms.append(el('p', '', t)));
-    const b = el('button', '', 'Text'); b.setAttribute('aria-pressed', 'false');
-    b.onclick = () => { ms.hidden = !ms.hidden; b.setAttribute('aria-pressed', String(!ms.hidden)) }; tools.append(b);
+    const b = el('button', '', 'Text'), v = el('button', '', 'Listen'); b.setAttribute('aria-pressed', 'false'); v._label = 'Listen'; v.hidden = true; v.setAttribute('aria-pressed', 'false');
+    b.onclick = () => { ms.hidden = !ms.hidden; b.setAttribute('aria-pressed', String(!ms.hidden)); v.hidden = ms.hidden;
+      if (!ms.hidden && $('oVoice').checked) narrate(i, ms, v); else if (ms.hidden && narr.i === i) narrStop() };
+    v.onclick = () => { if (narr.i === i) narrStop(); else narrate(i, ms, v) }; tools.append(b, v);
+  } else if (p.manuscript && wordless && $('oVoice').checked){
+    const v = el('button', '', 'Listen'); v._label = 'Listen'; v.setAttribute('aria-pressed', 'false');
+    v.onclick = () => { if (narr.i === i) narrStop(); else narrate(i, null, v) }; tools.append(v);
   }
   if (p.chapter === 3){
     if ($('oMirror').checked) plate.classList.add('mirrored');
@@ -467,7 +516,7 @@ function endSection(){
 let sections = [];
 function build(){
   const flow = $('flow'), cover = flow.querySelector('.cover'); flow.textContent = ''; if (cover) flow.append(cover);
-  const jump = $('jump'); jump.textContent = ''; sections = []; document.querySelectorAll('.plate').forEach(n => n._stop && n._stop()); videos.forEach(v => v.pause()); videos = [];
+  narrStop(); const jump = $('jump'); jump.textContent = ''; sections = []; document.querySelectorAll('.plate').forEach(n => n._stop && n._stop()); videos.forEach(v => v.pause()); videos = [];
   bookOrder().forEach(k => { let s, name;
     if (k === 'epilogue'){ s = el('section', 'inter'); s.id = 'epi'; s.style.paddingBottom = '0'; s.append(el('h2', '', 'Epilogue'), el('p', '', 'What is to come in the next book.')); flow.append(s); return }
     if (k === 'section'){ s = sectionInterlude(); name = 'Section' } else if (k === 'frame'){ s = frameInterlude(); name = 'One frame' }
@@ -499,6 +548,7 @@ function follow(now){
   if (tick % 6) return;
   const mid = window.innerHeight * .5; let found = null;
   for (const s of sections){ const r = s.getBoundingClientRect(); if (r.top <= mid && r.bottom > mid){ found = s; break } }
+  if (narr.active && (!found || found.dataset.i !== String(narr.i))) narrStop();
   if (!found){ if (cur.i !== -1){ cur = {i: -1, h: -1}; setHum(0, 0, false); score(0); $('jump').selectedIndex = -1 } return }
   if ($('jump').value !== found.id) $('jump').value = found.id;
   if (!found.classList.contains('page')){ if (cur.i !== found.id){ cur = {i: found.id, h: -1}; mirrorNow = false; panSign = 1; if (soundOn && found.id === 'end'){ setHum(0, 0, true); score(0) } else if (soundOn) score(found.id === 'frame' ? 6 : 5) } return }
