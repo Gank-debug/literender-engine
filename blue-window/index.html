@@ -19,7 +19,7 @@ button[aria-pressed="true"]{border-color:var(--paper)}
 #bar select{background:var(--ink);border:1px solid var(--line);padding:.4em;max-width:46vw}
 #bar .sp{flex:1}
 #bar label{display:flex;align-items:center;gap:.4rem;color:var(--dim);letter-spacing:.06em;text-transform:uppercase;font-size:.72rem}
-#vol{width:84px;accent-color:var(--paper)}
+#vol,#vVol{width:84px;accent-color:var(--paper)}
 details{position:relative}
 summary{cursor:pointer;list-style:none;border:1px solid var(--line);padding:.45em .9em;letter-spacing:.06em;text-transform:uppercase;font-size:.82rem;border-radius:2px}
 summary::-webkit-details-marker{display:none}
@@ -109,7 +109,8 @@ section{padding:12vh 4vw;display:grid;justify-items:center;gap:1rem}
   <select id="jump" aria-label="Go to section"></select>
   <span class="sp"></span>
   <button id="snd" aria-pressed="false">Sound off</button>
-  <label>Vol <input id="vol" type="range" min="0" max="100" value="40" aria-label="Volume"></label>
+  <label>Atmosphere <input id="vol" type="range" min="0" max="100" value="40" aria-label="Atmosphere volume"></label>
+  <label>Voice <input id="vVol" class="vv" type="range" min="0" max="100" value="80" aria-label="Narrator volume"></label>
   <details id="opts"><summary>Experiments</summary>
     <div class="pop">
       <label><input type="checkbox" id="oKheem" checked><span>Kheem never settles<small>The teal in the panels drifts through colours and does not repeat.</small></span></label>
@@ -119,6 +120,7 @@ section{padding:12vh 4vw;display:grid;justify-items:center;gap:1rem}
       <input type="checkbox" id="oDevice" checked hidden>
       <div class="vp"><span>Narrator's voice<small>Wayne (Singapore English) when this device has him, lowered and slowed. Every other voice is here to try.</small></span>
         <select id="vPick" aria-label="Narrator's voice"></select>
+        <label class="row">Volume <input id="vVol2" class="vv" type="range" min="0" max="100" value="80" aria-label="Narrator volume"></label>
         <label class="row">Depth <input id="vDepth" type="range" min="0.2" max="1.2" step="0.05" value="0.4" aria-label="Depth of the voice"></label>
         <button id="vHear">Hear it</button></div>
       <label><input type="checkbox" id="oWordless" checked><span>Return without words<small>After the ending, the book comes back with the words removed. The archive is all that still speaks.</small></span></label>
@@ -310,6 +312,7 @@ function stopFilmSound(){ if (filmSrc){ try { filmSrc.stop() } catch(e){} filmSr
 
 /* ---------- the narrator ----------
    Recorded chapters (extra.narration) are used when present; until then the device's deepest voice reads, slowed and lowered. */
+let voiceVol = .8; try { const s = localStorage.getItem('bw-vvol'); if (s !== null) voiceVol = Number(s) } catch(e){}
 let narr = {i: -1, active: false, ps: [], btn: null, audio: null, timer: 0}, voice = null;
 const MALE = /daniel|arthur|gordon|fred|ralph|albert|bruce|guy|ryan|christopher|eric|uk english male|david|mark|george|thomas|aaron|oliver|james|reed|rocko|grandpa|male/i,
       FEMALE = /samantha|karen|moira|tessa|victoria|zira|susan|hazel|libby|sonia|jenny|aria|female|fiona|serena|kate|martha|catherine|allison|ava|zoe|grandma|shelley|sandy|flo/i;
@@ -330,7 +333,7 @@ function pickVoice(){
   return vs.slice().sort((a, b) => score(b) - score(a))[0];
 }
 if (window.speechSynthesis){ voice = pickVoice(); fillPicker(); speechSynthesis.onvoiceschanged = () => { voice = pickVoice(); fillPicker() } }
-function duck(on){ duckMul = on ? .3 : 1; if (amb && ctx) amb.gain.setTargetAtTime(.3 * duckMul, ctx.currentTime, .4) }
+function duck(on){ duckMul = on ? .55 : 1; if (amb && ctx) amb.gain.setTargetAtTime(.3 * duckMul, ctx.currentTime, .4) }
 const canNarrate = p => (extra.voice || []).some(v => v.page === p.title) || !!(extra.narration && extra.narration[p.title]) || $('oDevice').checked;
 function narrStop(){
   clearTimeout(narr.timer); if (window.speechSynthesis) speechSynthesis.cancel();
@@ -348,14 +351,14 @@ function narrate(i, ms, btn){
   if (frags.length){   /* the narrator's own recordings: only the passages he has spoken */
     let n = 0; const me = narr;
     const play = () => { if (narr !== me) return; if (n >= frags.length){ narrStop(); return }
-      const f = frags[n++], a = new Audio(f.src); narr.audio = a; a.volume = Math.min(1, Number($('vol').value) / 100 * 1.8); mark(f.paras[0]);
+      const f = frags[n++], a = new Audio(f.src); narr.audio = a; a.volume = voiceVol; mark(f.paras[0]);
       const span = f.paras.length; a.ontimeupdate = () => { if (a.duration && span > 1) mark(f.paras[Math.min(span - 1, Math.floor(a.currentTime / a.duration * span))]) };
       a.onended = () => { if (narr === me) narr.timer = setTimeout(play, 1100) }; a.play().catch(narrStop) };
     play(); return;
   }
   const rec = extra.narration && extra.narration[p.title];
   if (rec){   /* a recorded reading: paragraphs are marked by their share of the words */
-    const a = new Audio(rec); narr.audio = a; a.volume = Number($('vol').value) / 100;
+    const a = new Audio(rec); narr.audio = a; a.volume = voiceVol;
     const words = paras.map(s => s.split(/\s+/).length), total = words.reduce((x, y) => x + y, 0);
     a.ontimeupdate = () => { if (!a.duration) return; let f = a.currentTime / a.duration * total, k = 0; while (k < words.length - 1 && f > words[k]){ f -= words[k]; k++ } mark(k) };
     a.onended = narrStop; a.play().catch(narrStop); return;
@@ -365,7 +368,7 @@ function narrate(i, ms, btn){
   let n = 0; const me = narr;
   const next = () => { if (narr !== me) return; if (n >= q.length){ narrStop(); return }
     const it = q[n++], u = new SpeechSynthesisUtterance(it.text); voice = voice || pickVoice(); if (voice) try { u.voice = voice } catch(e){}
-    u.lang = (voice && voice.lang) || 'en-NG'; u.pitch = depth; u.rate = .76; u.volume = Math.max(.2, Number($('vol').value) / 100 * 1.6);
+    u.lang = (voice && voice.lang) || 'en-NG'; u.pitch = depth; u.rate = .76; u.volume = voiceVol;
     u.onend = u.onerror = () => { if (narr !== me) return; const gap = n < q.length && q[n].first ? 900 : 180; narr.timer = setTimeout(next, gap) };
     mark(it.k); speechSynthesis.speak(u) };
   speechSynthesis.cancel(); next();
@@ -611,11 +614,14 @@ $('oMirror').onchange = e => document.querySelectorAll('.page').forEach(s => { i
 document.addEventListener('click', e => { const d = $('opts'); if (d.open && !d.contains(e.target)) d.open = false });
 
 $('vDepth').value = depth;
+document.querySelectorAll('.vv').forEach(s => { s.value = Math.round(voiceVol * 100);
+  s.oninput = () => { voiceVol = Number(s.value) / 100; document.querySelectorAll('.vv').forEach(o => o.value = s.value); if (narr.audio) narr.audio.volume = voiceVol; try { localStorage.setItem('bw-vvol', voiceVol) } catch(e){} };
+  s.onchange = () => { if (!narr.active) hear() } });
 $('vPick').onchange = e => { chosen = e.target.value; try { localStorage.setItem('bw-voice2', chosen) } catch(x){} voice = pickVoice(); hear() };
 $('vDepth').onchange = e => { depth = Number(e.target.value); try { localStorage.setItem('bw-depth2', depth) } catch(x){} hear() };
 function hear(){ if (!window.speechSynthesis) return; narrStop(); speechSynthesis.cancel(); voice = pickVoice();
   const u = new SpeechSynthesisUtterance('Silence as the ship heaves itself in gentle swale. Someone is left to carry the flame.');
-  if (voice) try { u.voice = voice; u.lang = voice.lang } catch(e){} u.pitch = depth; u.rate = .76; speechSynthesis.speak(u) }
+  if (voice) try { u.voice = voice; u.lang = voice.lang } catch(e){} u.pitch = depth; u.rate = .76; u.volume = voiceVol; speechSynthesis.speak(u) }
 $('vHear').onclick = e => { e.stopPropagation(); hear() };
 $('flow').append(coverSection()); build(); requestAnimationFrame(follow);
 </script>
